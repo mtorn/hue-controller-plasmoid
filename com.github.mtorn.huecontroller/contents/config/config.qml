@@ -2,7 +2,7 @@
  * SPDX-FileCopyrightText: 2026 mtorn <https://github.com/mtorn>
  * SPDX-License-Identifier: MIT
  *
- * main.qml - Registers configuration pages for the Plasma dialog.
+ * config.qml - Entry point for the standard Plasma configuration dialog.
  */
 
 import QtQuick
@@ -12,6 +12,6 @@ ConfigModel {
     ConfigCategory {
         name: "General"
         icon: "configure"
-        source: "config/configGeneral.qml"
+        source: "config/ConfigGeneral.qml"
     }
 }

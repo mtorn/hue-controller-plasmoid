@@ -3,8 +3,6 @@
  * SPDX-License-Identifier: MIT
  *
  * ColorPicker.qml - Simple color and temperature picker.
- * Rewritten version with fix for unintended temperature resets on initialization.
- * Changed tempSlider signal from onValueChanged to onMoved to prevent automatic API calls during component creation.
  */
 
 import QtQuick
@@ -20,7 +18,19 @@ Item {
     property color selectedColor: "white"
     property int colorTemperature: 4000
     property color pendingColor: "white"
-    property int pendingTemperature: 4000
+    property int pendingTemperature: colorTemperature
+    property real currentHue: 0.1667
+    readonly property int activeModeIndex: {
+        if (colorPicker.supportsColor && colorPicker.supportsTemperature) {
+            return modeTabBar.currentIndex
+        }
+
+        if (colorPicker.supportsTemperature) {
+            return 1
+        }
+
+        return 0
+    }
     signal colorSelected(color newColor)
     signal temperatureSelected(int kelvin)
 
@@ -33,10 +43,14 @@ Item {
 
     function applyHueSaturation(hue, saturation) {
         var safeHue = (isNaN(hue) || hue < 0) ? 0 : hue
+        currentHue = safeHue
         var safeSat = Math.max(0, Math.min(1, saturation))
         // HSV: saturation 0 should become white (value at 1.0).
         selectedColor = Qt.hsva(safeHue, safeSat, 1.0, 1.0)
-        hexInput.text = selectedColor.toString().toUpperCase()
+
+        var cStr = String(selectedColor).toUpperCase()
+        hexInput.text = cStr.length === 9 ? "#" + cStr.substring(3) : cStr
+
         queueColor(selectedColor)
     }
 
@@ -50,9 +64,9 @@ Item {
         tempDebounce.restart()
     }
 
-    function emitTemperatureNow() {
+    function emitTemperatureNow(kelvin) {
         tempDebounce.stop()
-        temperatureSelected(pendingTemperature)
+        temperatureSelected(kelvin !== undefined ? kelvin : pendingTemperature)
     }
 
     ColumnLayout {
@@ -74,7 +88,7 @@ Item {
 
         StackLayout {
             Layout.fillWidth: true
-            currentIndex: modeTabBar.currentIndex
+            currentIndex: colorPicker.activeModeIndex
             ColumnLayout {
                 spacing: Kirigami.Units.smallSpacing
                 Rectangle {
@@ -98,6 +112,10 @@ Item {
                         onClicked: (mouse) => {
                             var hue = mouse.x / width
                             var sat = saturationSlider.value / 100
+                            if (sat === 0) {
+                                sat = 1.0
+                                saturationSlider.value = 100
+                            }
                             colorPicker.applyHueSaturation(hue, sat)
                         }
                     }
@@ -110,8 +128,7 @@ Item {
                     value: 100
 
                     onMoved: {
-                        var hue = colorPicker.selectedColor.hsvHue
-                        colorPicker.applyHueSaturation(hue, value / 100)
+                        colorPicker.applyHueSaturation(colorPicker.currentHue, value / 100)
                     }
                 }
                 RowLayout {
@@ -129,12 +146,14 @@ Item {
                         id: hexInput
                         Layout.fillWidth: true
                         placeholderText: "#RRGGBB"
-                        text: colorPicker.selectedColor.toString().toUpperCase()
+                        text: {
+                            var cStr = String(colorPicker.selectedColor).toUpperCase()
+                            return cStr.length === 9 ? "#" + cStr.substring(3) : cStr
+                        }
                         maximumLength: 7
 
                         onAccepted: {
                             var hexColor = text.trim()
-                            // Normalize input and validate.
                             if (hexColor.length > 0 && hexColor[0] !== '#') {
                                 hexColor = '#' + hexColor
                             }
@@ -182,7 +201,7 @@ Item {
 
                     onPressedChanged: {
                         if (!pressed) {
-                            colorPicker.emitTemperatureNow()
+                            colorPicker.emitTemperatureNow(value)
                         }
                     }
                 }
@@ -217,7 +236,18 @@ Item {
         if (!saturationSlider.pressed) {
             var sat = selectedColor.hsvSaturation
             if (isNaN(sat) || sat < 0) sat = 0
-                saturationSlider.value = Math.round(sat * 100)
+            saturationSlider.value = Math.round(sat * 100)
+
+            var h = selectedColor.hsvHue
+            if (!isNaN(h) && h >= 0) {
+                currentHue = h
+            }
+        }
+    }
+
+    onColorTemperatureChanged: {
+        if (!tempDebounce.running) {
+            pendingTemperature = colorTemperature
         }
     }
 

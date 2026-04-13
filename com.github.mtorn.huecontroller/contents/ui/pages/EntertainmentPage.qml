@@ -17,7 +17,60 @@ import "../../code/HueConversions.js" as HueConv
 Item {
     id: entertainmentPage
     property var hueApi
-    property var roomsModel  // Reusing roomsModel, but filtering for type "Entertainment"
+    property var roomsModel
+
+    function findRoomIndex(modelRef, roomId) {
+        if (!modelRef) {
+            return -1
+        }
+
+        for (var i = 0; i < modelRef.count; i++) {
+            if (modelRef.get(i).id === roomId) {
+                return i
+            }
+        }
+
+        return -1
+    }
+
+    function setRoomProperties(roomId, changes) {
+        var modelRefs = [entertainmentModel, roomsModel]
+        for (var i = 0; i < modelRefs.length; i++) {
+            var modelRef = modelRefs[i]
+            var modelIndex = findRoomIndex(modelRef, roomId)
+            if (modelIndex < 0) {
+                continue
+            }
+
+            for (var key in changes) {
+                if (changes.hasOwnProperty(key)) {
+                    modelRef.setProperty(modelIndex, key, changes[key])
+                }
+            }
+        }
+    }
+
+    function snapshotRoom(roomId, keys) {
+        var modelIndex = findRoomIndex(entertainmentModel, roomId)
+        var modelRef = entertainmentModel
+
+        if (modelIndex < 0) {
+            modelIndex = findRoomIndex(roomsModel, roomId)
+            modelRef = roomsModel
+        }
+
+        if (modelIndex < 0 || !modelRef) {
+            return null
+        }
+
+        var item = modelRef.get(modelIndex)
+        var snapshot = {}
+        for (var i = 0; i < keys.length; i++) {
+            snapshot[keys[i]] = item[keys[i]]
+        }
+
+        return snapshot
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -52,7 +105,7 @@ Item {
                     policy: ScrollBar.AsNeeded
                 }
 
-                delegate: RoomControl {  // Reusing RoomControl for simplicity
+                delegate: RoomControl {
                     width: entertainmentListView.width
 
                     roomId: model.id || ""
@@ -61,50 +114,76 @@ Item {
                     brightness: model.brightness || 0
                     lightCount: model.lightCount || 0
                     hueApi: entertainmentPage.hueApi
-                    roomLights: model.lights || []
+                    roomLights: model.lightIds ? String(model.lightIds).split(",").filter(Boolean) : []
 
                     onToggled: (newState) => {
-                        hueApi.putGroup(roomId, { "on": newState })
-                        // Optimistic update
-                        entertainmentModel.setProperty(index, "on", newState)
+                        var previousState = entertainmentPage.snapshotRoom(roomId, ["on"])
+                        entertainmentPage.setRoomProperties(roomId, { "on": newState })
+                        hueApi.putGroup(roomId, { "on": newState }, null, function() {
+                            if (previousState) {
+                                entertainmentPage.setRoomProperties(roomId, previousState)
+                            }
+                        })
                     }
 
                     onUserBrightnessChange: (newValue) => {
                         var briVal = HueConv.percentToBri(newValue)
-                        hueApi.putGroup(roomId, { "bri": briVal })
-                        // Optimistic update
-                        entertainmentModel.setProperty(index, "brightness", newValue)
+                        var previousBrightness = entertainmentPage.snapshotRoom(roomId, ["brightness"])
+                        entertainmentPage.setRoomProperties(roomId, { "brightness": newValue })
+                        hueApi.putGroup(roomId, { "bri": briVal }, null, function() {
+                            if (previousBrightness) {
+                                entertainmentPage.setRoomProperties(roomId, previousBrightness)
+                            }
+                        })
                     }
                 }
             }
         }
     }
 
-    // Filtered model for entertainment areas
     ListModel {
         id: entertainmentModel
         Component.onCompleted: updateModel()
     }
 
-    function updateModel() {
-        entertainmentModel.clear()
+    function syncFilteredModel(targetModel, includeItem) {
+        var desired = []
         if (roomsModel) {
-            console.log("Updating Entertainment model - rooms count: " + roomsModel.count)  // Debug log
             for (var i = 0; i < roomsModel.count; i++) {
                 var item = roomsModel.get(i)
-                console.log("Room " + item.name + " type: " + item.type)  // Debug log for types
-                if (item.type === "Entertainment") {
-                    entertainmentModel.append(item)
+                if (includeItem(item)) {
+                    desired.push(item)
                 }
             }
-        } else {
-            console.log("roomsModel is null - no entertainment areas loaded")
         }
+
+        for (var desiredIndex = 0; desiredIndex < desired.length; desiredIndex++) {
+            var desiredItem = desired[desiredIndex]
+            var currentIndex = findRoomIndex(targetModel, desiredItem.id)
+            if (currentIndex < 0) {
+                targetModel.insert(desiredIndex, desiredItem)
+            } else {
+                if (currentIndex !== desiredIndex) {
+                    targetModel.move(currentIndex, desiredIndex, 1)
+                }
+                targetModel.set(desiredIndex, desiredItem)
+            }
+        }
+
+        while (targetModel.count > desired.length) {
+            targetModel.remove(targetModel.count - 1)
+        }
+    }
+
+    function updateModel() {
+        syncFilteredModel(entertainmentModel, function(item) {
+            return item.type === "Entertainment"
+        })
     }
 
     Connections {
         target: hueApi
-        function onDataRefreshed() {
+        function onRoomsRefreshed() {
             updateModel()
         }
     }

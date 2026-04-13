@@ -11,12 +11,17 @@ import org.kde.plasma.components as PlasmaComponents
 import org.kde.kirigami as Kirigami
 
 import "pages" as Pages
-import "components" as Components
 
 Item {
     id: fullRepresentation
     property var hueApi
-    property bool bridgeConfigured: hueApi && hueApi.bridgeIp && hueApi.username
+    readonly property bool bridgeRecoveryRequired: hueApi && (
+        hueApi.status === "Auth Failed" ||
+        hueApi.status === "Connection Failed" ||
+        hueApi.status === "Discovery Failed"
+    )
+    property bool bridgeConfigured: hueApi && hueApi.bridgeIp && hueApi.username && !bridgeRecoveryRequired
+    signal bridgeIpEdited(string bridgeIp)
 
     function showErrorMessage(msg) {
         errorLabel.text = msg
@@ -28,36 +33,41 @@ Item {
         anchors.fill: parent
         anchors.margins: Kirigami.Units.smallSpacing
 
-        PlasmaComponents.TabBar {
-            id: mainTabBar
+        RowLayout {
             Layout.fillWidth: true
             visible: bridgeConfigured
+            spacing: Kirigami.Units.smallSpacing
 
-            PlasmaComponents.TabButton {
-                text: "Lights"
-            }
-            PlasmaComponents.TabButton {
-                text: "Rooms"
-            }
-            PlasmaComponents.TabButton {
-                text: "Entertainment"
-            }
-            PlasmaComponents.TabButton {
-                text: "Scenes"
-            }
-            PlasmaComponents.TabButton {
-                text: "Settings"
+            PlasmaComponents.TabBar {
+                id: mainTabBar
+                Layout.fillWidth: true
+
+                PlasmaComponents.TabButton {
+                    text: "Lights"
+                }
+                PlasmaComponents.TabButton {
+                    text: "Rooms"
+                }
+                PlasmaComponents.TabButton {
+                    text: "Ent."
+                }
+                PlasmaComponents.TabButton {
+                    text: "Scenes"
+                }
             }
         }
 
         StackLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            currentIndex: bridgeConfigured ? mainTabBar.currentIndex + 1 : 0
+            currentIndex: !bridgeConfigured ? 0 : mainTabBar.currentIndex + 1
 
             Pages.PairingPage {
                 visible: !bridgeConfigured
                 hueApi: fullRepresentation.hueApi
+                onBridgeIpEdited: (bridgeIp) => {
+                    fullRepresentation.bridgeIpEdited(bridgeIp)
+                }
             }
 
             Pages.LightsPage {
@@ -79,10 +89,6 @@ Item {
                 hueApi: fullRepresentation.hueApi
                 scenesModel: fullRepresentation.hueApi ? fullRepresentation.hueApi.scenesModel : null
                 roomsModel: fullRepresentation.hueApi ? fullRepresentation.hueApi.roomsModel : null
-            }
-
-            Pages.SettingsPage {
-                hueApi: fullRepresentation.hueApi
             }
         }
 

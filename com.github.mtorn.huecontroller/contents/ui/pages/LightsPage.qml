@@ -19,6 +19,48 @@ Item {
     property var hueApi
     property var lightsModel
 
+    function findLightIndex(lightId) {
+        if (!lightsModel) {
+            return -1
+        }
+
+        for (var i = 0; i < lightsModel.count; i++) {
+            if (lightsModel.get(i).id === lightId) {
+                return i
+            }
+        }
+
+        return -1
+    }
+
+    function setLightProperties(lightId, changes) {
+        var modelIndex = findLightIndex(lightId)
+        if (modelIndex < 0) {
+            return
+        }
+
+        for (var key in changes) {
+            if (changes.hasOwnProperty(key)) {
+                lightsModel.setProperty(modelIndex, key, changes[key])
+            }
+        }
+    }
+
+    function snapshotLight(lightId, keys) {
+        var modelIndex = findLightIndex(lightId)
+        if (modelIndex < 0) {
+            return null
+        }
+
+        var item = lightsModel.get(modelIndex)
+        var snapshot = {}
+        for (var i = 0; i < keys.length; i++) {
+            snapshot[keys[i]] = item[keys[i]]
+        }
+
+        return snapshot
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: Kirigami.Units.smallSpacing
@@ -59,46 +101,73 @@ Item {
                 delegate: LightControl {
                     width: lightsListView.width
 
-                    lightId: model.id || ""
                     lightName: model.name || "Unknown Light"
                     isOn: model.on || false
                     brightness: model.brightness || 0
-                    currentColor: model.color || "#FFFF00"  // Pass from model
-                    colorMode: model.colorMode || "hs"  // Pass from model
-                    hue: model.hue || 0.1667  // Pass from model
-                    sat: model.sat || 1.0  // Pass from model
-                    ct: model.ct || 4000  // Pass from model
-                    hueApi: lightsPage.hueApi
+                    currentColor: model.color || "#FFFF00"
+                    ct: model.ct && model.ct > 0 ? Math.round(1000000 / model.ct) : 4000
+                    supportsColor: model.supportsColor === true
+                    supportsTemperature: model.supportsTemperature === true
 
                     onToggled: (newState) => {
-                        hueApi.putLight(lightId, { "on": newState })
-                        // Optimistic update
-                        lightsModel.setProperty(index, "on", newState)
+                        var targetLightId = model.id || ""
+                        var previousState = lightsPage.snapshotLight(targetLightId, ["on"])
+                        lightsPage.setLightProperties(targetLightId, { "on": newState })
+                        hueApi.putLight(targetLightId, { "on": newState }, null, function() {
+                            if (previousState) {
+                                lightsPage.setLightProperties(targetLightId, previousState)
+                            }
+                        })
                     }
 
                     onUserBrightnessChange: (newValue) => {
-                        hueApi.putLight(lightId, { "dimming": { "brightness": newValue } })
-                        // Optimistic update
-                        lightsModel.setProperty(index, "brightness", newValue)
+                        var targetLightId = model.id || ""
+                        var previousBrightness = lightsPage.snapshotLight(targetLightId, ["brightness"])
+                        lightsPage.setLightProperties(targetLightId, { "brightness": newValue })
+                        hueApi.putLight(targetLightId, { "dimming": { "brightness": newValue } }, null, function() {
+                            if (previousBrightness) {
+                                lightsPage.setLightProperties(targetLightId, previousBrightness)
+                            }
+                        })
                     }
 
                     onColorChanged: (newColor) => {
-                        var hue = newColor.hsvHue
+                        var targetLightId = model.id || ""
+                        var previousColor = lightsPage.snapshotLight(targetLightId, ["color", "hue", "sat", "colorMode"])
+                        var rawHue = newColor.hsvHue
+                        var hue = (isNaN(rawHue) || rawHue < 0) ? 0 : rawHue
                         var sat = newColor.hsvSaturation
-                        hueApi.setLightColor(lightId, hue, sat)
-                        // Optimistic update
-                        lightsModel.setProperty(index, "color", newColor)
-                        lightsModel.setProperty(index, "hue", hue)
-                        lightsModel.setProperty(index, "sat", sat)
-                        lightsModel.setProperty(index, "colorMode", "hs")
+                        var cStr = String(newColor).toUpperCase()
+                        if (cStr.length === 9) cStr = "#" + cStr.substring(3)
+                        lightsPage.setLightProperties(targetLightId, {
+                            "color": cStr,
+                            "hue": hue,
+                            "sat": sat,
+                            "colorMode": "hs"
+                        })
+                        hueApi.setLightColor(targetLightId, hue, sat, null, function() {
+                            if (previousColor) {
+                                lightsPage.setLightProperties(targetLightId, previousColor)
+                            }
+                        })
                     }
 
                     onTemperatureChanged: (kelvin) => {
-                        hueApi.setLightTemperature(lightId, kelvin)
-                        // Optimistic update
-                        lightsModel.setProperty(index, "ct", kelvin)
-                        lightsModel.setProperty(index, "color", HueConv.ctToRgb(kelvin))
-                        lightsModel.setProperty(index, "colorMode", "ct")
+                        var targetLightId = model.id || ""
+                        var previousTemperature = lightsPage.snapshotLight(targetLightId, ["ct", "color", "colorMode"])
+                        var mired = Math.round(1000000 / kelvin)
+                        var cStr = String(HueConv.ctToRgb(mired)).toUpperCase()
+                        if (cStr.length === 9) cStr = "#" + cStr.substring(3)
+                        lightsPage.setLightProperties(targetLightId, {
+                            "ct": mired,
+                            "color": cStr,
+                            "colorMode": "ct"
+                        })
+                        hueApi.setLightTemperature(targetLightId, kelvin, null, function() {
+                            if (previousTemperature) {
+                                lightsPage.setLightProperties(targetLightId, previousTemperature)
+                            }
+                        })
                     }
                 }
             }
@@ -106,6 +175,6 @@ Item {
     }
 
     Component.onCompleted: {
-        if (hueApi) hueApi.refreshData()  // Force refresh on tab load to ensure data
+        if (hueApi) hueApi.refreshData()
     }
 }

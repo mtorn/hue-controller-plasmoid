@@ -9,12 +9,10 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
-import org.kde.plasma.components as PlasmaComponents
 import org.kde.kirigami as Kirigami
 
 import "../code" as HueCode
 import "UiConstants.js" as UiConstants
-import "components"
 
 PlasmoidItem {
     // System tray popups behave better with a fixed size.
@@ -24,6 +22,7 @@ PlasmoidItem {
         var configured = Plasmoid.configuration.pollInterval || UiConstants.pollIntervalDefault
         return Math.max(UiConstants.pollIntervalMin, Math.min(UiConstants.pollIntervalMax, configured))
     }
+    property string pendingPopupErrorMessage: ""
 
     Layout.preferredWidth: popupWidth
     Layout.preferredHeight: popupHeight
@@ -60,6 +59,7 @@ PlasmoidItem {
         }
         onPairingSuccess: (user) => {
             Plasmoid.configuration.username = user
+            Plasmoid.configuration.bridgeIp = hueApiClient.bridgeIp
             hueApiClient.refreshData()
         }
         onPairingError: (msg) => {
@@ -76,11 +76,28 @@ PlasmoidItem {
         // fullRepresentationItem appears after the popup is created.
         if (Plasmoid.fullRepresentationItem) {
             Plasmoid.fullRepresentationItem.showErrorMessage(msg)
+        } else {
+            pendingPopupErrorMessage = msg
         }
     }
+
+    function flushPendingPopupError() {
+        if (!pendingPopupErrorMessage || !Plasmoid.fullRepresentationItem) {
+            return
+        }
+
+        Plasmoid.fullRepresentationItem.showErrorMessage(pendingPopupErrorMessage)
+        pendingPopupErrorMessage = ""
+    }
+
     Component.onCompleted: {
         if (Plasmoid.configuration.bridgeIp && Plasmoid.configuration.username) {
             hueApiClient.refreshData()
+        }
+    }
+    onExpandedChanged: {
+        if (expanded) {
+            flushPendingPopupError()
         }
     }
     onPollIntervalSecondsChanged: {
@@ -102,5 +119,11 @@ PlasmoidItem {
     fullRepresentation: FullRepresentation {
         id: fullRep
         hueApi: hueApiClient
+        onBridgeIpEdited: (bridgeIp) => {
+            Plasmoid.configuration.bridgeIp = bridgeIp
+        }
+        Component.onCompleted: {
+            root.flushPendingPopupError()
+        }
     }
 }
