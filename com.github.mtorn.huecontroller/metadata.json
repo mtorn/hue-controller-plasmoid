@@ -4,7 +4,7 @@
         "Description": "Control Philips Hue lights from KDE Plasma",
         "Icon": "/hue.png",
         "Id": "com.github.mtorn.huecontroller",
-        "Version": "2.1.0",
+        "Version": "3.0.0",
         "Website": "https://github.com/mtorn/hue-controller-plasmoid",
         "BugReportUrl": "https://github.com/mtorn/hue-controller-plasmoid/issues",
         "Authors": [
