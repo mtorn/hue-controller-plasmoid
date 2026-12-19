@@ -1,2 +1,5 @@
-AGENTS.md
-.idea/
+__pycache__/
+*.pyc
+*.tgz
+config.json
+state.json

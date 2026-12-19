@@ -1,0 +1,12 @@
+[Unit]
+Description=Philips Hue desktop sync
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/hue-sync.py daemon
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target

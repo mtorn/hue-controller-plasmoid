@@ -136,6 +136,8 @@ Item {
         PlasmaComponents.ComboBox {
             id: roomFilterBox
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            implicitWidth: Kirigami.Units.gridUnit * 10
             model: roomFilterModel
             textRole: "name"
             visible: roomFilterModel.count > 1

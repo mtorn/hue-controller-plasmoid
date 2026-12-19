@@ -1,38 +1,58 @@
-# Hue Controller for KDE Plasma 6
+# Hue Controller for Plasma 6
 
-> A KDE Plasma 6 Plasmoid for controlling Philips Hue lights via the local Bridge API. 
-
-![](huecontroller.png)
-
-
-![Plasma 6](https://img.shields.io/badge/Plasma-6.0-blue)
-![Qt 6](https://img.shields.io/badge/Qt-6-green)
-![License: MIT](https://img.shields.io/badge/License-MIT-yellow)
+Plasma 6 widget for Philips Hue, with desktop sync. Fork of mtorn's Hue
+controller plasmoid; desktop-sync features ported from the GNOME
+[vchlum/smart-home](https://github.com/vchlum/smart-home) Hue Lights extension.
 
 ## Features
 
-- **System Tray Integration** — Status & Notifications entry with connection status
-- **Tabbed Popup** — Rooms, Lights, Scenes, Entertainment Areas and Settings views
-- **Controls** — Toggle, adjust brightness, color, and temperature settings across lights, rooms, zones, scenes, and entertainment areas
-- **Bridge Discovery** — Auto-discovery or manual IP entry
+- Bridge discovery (discovery.meethue.com) + manual IP, link-button pairing
+- Rooms/groups, lights on/off + brightness + colour + temperature
+- Scenes per room, entertainment areas, all on/off, polling
+- **Desktop sync** (Sync tab, via the `hue-sync` daemon):
+  - Screen/display sync to an entertainment area
+  - Music sync (PipeWire monitor, per-band FFT + beat pulse)
+  - Cursor position sync (white spotlight follows the cursor)
+  - Optionally only while media plays (MPRIS/sink-inputs); lights return to
+    their previous state afterwards (snapshot/restore)
+  - Start synchronizing on login (systemd user service)
 
-## Quick Start
+Sync uses the Hue REST API (~3 fps). DTLS HueStream is not used, so no
+clientkey is required.
 
-### Installation
+## Install
 
-```bash
-# Install the plasmoid package from the repo root
-kpackagetool6 --type Plasma/Applet --install ./com.github.mtorn.huecontroller
+Widget:
 
-# Or upgrade an existing installation
-kpackagetool6 --type Plasma/Applet --upgrade ./com.github.mtorn.huecontroller
+```sh
+cp -r com.github.mtorn.huecontroller ~/.local/share/plasma/plasmoids/
 ```
-## Requirements
 
-- KDE Plasma 6
-- Qt 6
-- Philips Hue Bridge with local API access (CLIP v1)
+Then add "Hue Controller" to a panel/tray and pair with your bridge
+(press the bridge link button when prompted). Bridge IP and API username
+are stored only in your local Plasma config — never commit them.
 
-## License
+Sync daemon:
 
-MIT
+```sh
+install -Dm755 daemon/hue-sync.py ~/.local/bin/hue-sync.py
+ln -sf hue-sync.py ~/.local/bin/hue-syncctl
+install -Dm644 daemon/hue-sync.service ~/.config/systemd/user/hue-sync.service
+systemctl --user daemon-reload
+systemctl --user enable --now hue-sync.service   # optional: start on login
+```
+
+The daemon reads the bridge IP/username from the widget's Plasma config.
+Set your entertainment group id (default `200`) in
+`~/.config/hue-sync/config.json`, or:
+
+```sh
+hue-syncctl set group_id <id>
+hue-syncctl set mode screen|music|cursor|off
+hue-syncctl set media_gate on|off
+hue-syncctl set autostart on|off
+hue-syncctl status
+```
+
+Requirements: Plasma 6 / KWin (Wayland), `spectacle`, `parec` (PipeWire),
+`qdbus6`, Python 3 with `dbus` bindings for cursor sync.

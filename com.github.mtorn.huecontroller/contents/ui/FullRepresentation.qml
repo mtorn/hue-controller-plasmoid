@@ -54,6 +54,9 @@ Item {
                 PlasmaComponents.TabButton {
                     text: "Scenes"
                 }
+                PlasmaComponents.TabButton {
+                    text: "Sync"
+                }
             }
         }
 
@@ -89,6 +92,10 @@ Item {
                 hueApi: fullRepresentation.hueApi
                 scenesModel: fullRepresentation.hueApi ? fullRepresentation.hueApi.scenesModel : null
                 roomsModel: fullRepresentation.hueApi ? fullRepresentation.hueApi.roomsModel : null
+            }
+
+            Pages.SyncPage {
+                hueApi: fullRepresentation.hueApi
             }
         }
 
