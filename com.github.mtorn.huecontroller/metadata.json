@@ -4,16 +4,23 @@
         "Description": "Control Philips Hue lights from KDE Plasma",
         "Icon": "/hue.png",
         "Id": "com.github.mtorn.huecontroller",
-        "Version": "1.0.0",
+        "Version": "2.1.0",
         "Website": "https://github.com/mtorn/hue-controller-plasmoid",
+        "BugReportUrl": "https://github.com/mtorn/hue-controller-plasmoid/issues",
+        "Authors": [
+            {
+                "Name": "mtorn",
+                "Task": "Maintainer",
+                "Website": "https://github.com/mtorn"
+            }
+        ],
+        "Copyright": "2026 mtorn",
         "EnabledByDefault": true,
         "Category": "Utilities",
         "License": "MIT"
     },
     "KPackageStructure": "Plasma/Applet",
-    "X-Plasma-API": "declarativeappletscript",
     "X-Plasma-API-Minimum-Version": "6.0",
-    "X-Plasma-MainScript": "ui/main.qml",
     "X-Plasma-NotificationArea": "true",
     "X-Plasma-NotificationAreaCategory": "Hardware"
 }

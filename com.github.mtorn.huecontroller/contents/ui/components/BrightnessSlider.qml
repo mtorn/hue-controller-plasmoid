@@ -13,8 +13,6 @@ Item {
     property alias value: slider.value
     property alias from: slider.from
     property alias to: slider.to
-    property var lightId: ""
-    signal moved()
     signal editingFinished(var finalValue)
 
     implicitWidth: 200
@@ -30,7 +28,6 @@ Item {
 
         onMoved: {
             debounceTimer.restart()
-            root.moved()
         }
 
         onPressedChanged: {

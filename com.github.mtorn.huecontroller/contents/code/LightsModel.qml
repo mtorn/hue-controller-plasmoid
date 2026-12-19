@@ -3,8 +3,6 @@
  * SPDX-License-Identifier: MIT
  *
  * LightsModel.qml - ListModel for lights.
- *
- * Roles: id, name, on, brightness, type, color (optional), serviceId (optional).
  */
 
 import QtQuick

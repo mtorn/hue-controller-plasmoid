@@ -11,9 +11,23 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
 
+import "../components"
+
 Item {
     id: pairingPage
     property var hueApi
+    signal bridgeIpEdited(string bridgeIp)
+
+    readonly property bool recoveryState: hueApi && (
+        hueApi.status === "Auth Failed" ||
+        hueApi.status === "Connection Failed" ||
+        hueApi.status === "Discovery Failed"
+    )
+
+    function syncSettingsForm() {
+        settingsForm.syncBridgeIp(hueApi ? hueApi.bridgeIp : "")
+        settingsForm.syncUsername(hueApi ? hueApi.username : "")
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -25,21 +39,14 @@ Item {
             Layout.fillWidth: true
         }
 
-        PlasmaComponents.TextField {
-            id: bridgeIpField
-            placeholderText: "Bridge IP (e.g., 192.168.1.100)"
-            text: hueApi ? hueApi.bridgeIp : ""
+        BridgeSettingsForm {
+            id: settingsForm
             Layout.fillWidth: true
-            onEditingFinished: {
-                if (hueApi) hueApi.bridgeIp = text.trim()
-            }
-        }
+            showPollInterval: false
+            usernameReadOnly: true
 
-        PlasmaComponents.Button {
-            text: "Discover Bridge"
-            Layout.fillWidth: true
-            onClicked: {
-                if (hueApi) hueApi.discoverBridge()
+            onBridgeIpEdited: (bridgeIp) => {
+                pairingPage.bridgeIpEdited(bridgeIp)
             }
         }
 
@@ -50,29 +57,71 @@ Item {
             color: Kirigami.Theme.disabledTextColor
         }
 
-        PlasmaComponents.TextField {
-            id: usernameField
-            placeholderText: "Username (auto-generated after pairing)"
-            text: hueApi ? hueApi.username : ""
-            readOnly: true
+        RowLayout {
             Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+
+            PlasmaComponents.Button {
+                text: "Discover Bridge"
+                Layout.fillWidth: true
+                onClicked: {
+                    if (hueApi) hueApi.discoverBridge()
+                }
+            }
+
+            PlasmaComponents.Button {
+                text: recoveryState ? "Recover Bridge" : "Pair with Bridge"
+                Layout.fillWidth: true
+                enabled: hueApi && hueApi.bridgeIp && (recoveryState || !hueApi.username)
+                onClicked: {
+                    if (hueApi) hueApi.createUser("Hue Controller", "Plasma Widget")
+                }
+            }
         }
 
-        PlasmaComponents.Button {
-            text: "Pair with Bridge"
-            Layout.fillWidth: true
-            enabled: hueApi && hueApi.bridgeIp && !hueApi.username
-            onClicked: {
-                if (hueApi) hueApi.createUser("Hue Controller", "Plasma Widget")
+        PlasmaComponents.Label {
+            text: {
+                if (!hueApi) {
+                    return ""
+                }
+                if (hueApi.status === "Connection Failed") {
+                    return "Cannot reach bridge at " + (hueApi.bridgeIp || "(unset)") + ". Check the IP or rediscover the bridge."
+                }
+                if (hueApi.status === "Discovery Failed") {
+                    return "Bridge discovery failed. Enter the bridge IP manually or try discovery again."
+                }
+                return "Saved authentication expired. Press the bridge link button and pair again."
             }
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            visible: recoveryState
+            color: Kirigami.Theme.negativeTextColor
         }
 
         PlasmaComponents.Label {
             text: "Press the link button on your Hue Bridge before pairing."
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            visible: hueApi && hueApi.status === "Press Link Button"
+            visible: hueApi && (hueApi.status === "Press Link Button" || hueApi.status === "Auth Failed" || hueApi.status === "Connection Failed" || hueApi.status === "Discovery Failed")
             color: Kirigami.Theme.negativeTextColor
+        }
+    }
+
+    Component.onCompleted: {
+        syncSettingsForm()
+    }
+
+    onHueApiChanged: {
+        syncSettingsForm()
+    }
+
+    Connections {
+        target: hueApi
+        function onBridgeIpChanged() {
+            pairingPage.syncSettingsForm()
+        }
+        function onUsernameChanged() {
+            pairingPage.syncSettingsForm()
         }
     }
 }

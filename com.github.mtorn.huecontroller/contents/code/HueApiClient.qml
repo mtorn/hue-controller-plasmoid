@@ -50,6 +50,30 @@ QtObject {
     signal requestError(string endpoint, string message)
 
     signal dataRefreshed()
+    signal roomsRefreshed()
+    signal scenesRefreshed()
+
+    function _findModelIndexById(model, itemId) {
+        if (!model) {
+            return -1
+        }
+
+        for (var i = 0; i < model.count; i++) {
+            if (model.get(i).id === itemId) {
+                return i
+            }
+        }
+
+        return -1
+    }
+
+    function scheduleRefresh() {
+        if (!bridgeIp || !username) {
+            return
+        }
+
+        refreshTimer.restart()
+    }
 
     function discoverBridge() {
         var now = _nowSeconds()
@@ -140,6 +164,32 @@ QtObject {
                 return discoveryCooldownSeconds
     }
 
+    function _extractHueError(response) {
+        if (!response || !Array.isArray(response)) {
+            return null
+        }
+
+        for (var i = 0; i < response.length; i++) {
+            var entry = response[i]
+            if (entry && entry.error) {
+                return entry.error
+            }
+        }
+
+        return null
+    }
+
+    function _handleRequestFailure(endpoint, message, errorCallback, newStatus) {
+        if (newStatus) {
+            status = newStatus
+        }
+
+        requestError(endpoint, message)
+        if (errorCallback) {
+            errorCallback(message)
+        }
+    }
+
     function createUser(appName, deviceName) {
         if (!bridgeIp) {
             pairingError("Bridge IP not set.")
@@ -196,7 +246,7 @@ QtObject {
         xhr.send(body)
     }
 
-    function request(method, endpoint, body, callback) {
+    function request(method, endpoint, body, callback, errorCallback) {
         if (!bridgeIp || !username) {
             return
         }
@@ -214,37 +264,48 @@ QtObject {
         xhr.onreadystatechange = function() {
             if (xhr.readyState === XMLHttpRequest.DONE) {
                 if (!finishOnce()) return
-                    if (xhr.status === 200 || xhr.status === 201 || xhr.status === 204) {
-                        if (callback) {
-                            try {
-                                var response = JSON.parse(xhr.responseText)
-                                callback(response)
-                            } catch (e) {
-                                requestError(endpoint, "Failed to parse response.")
-                            }
+                if (xhr.status === 200 || xhr.status === 201 || xhr.status === 204) {
+                    var response = null
+                    var responseText = xhr.responseText ? xhr.responseText.trim() : ""
+
+                    if (responseText.length > 0) {
+                        try {
+                            response = JSON.parse(responseText)
+                        } catch (e) {
+                            _handleRequestFailure(endpoint, "Failed to parse response.", errorCallback)
+                            return
                         }
-                    } else if (xhr.status === 403) {
-                        requestError(endpoint, "Authentication failed.")
-                        status = "Auth Failed"
-                    } else if (xhr.status === 0) {
-                        requestError(endpoint, "Network error.")
-                        status = "Connection Failed"
-                    } else {
-                        requestError(endpoint, "Request failed: " + xhr.status)
                     }
+
+                    var hueError = _extractHueError(response)
+                    if (hueError) {
+                        var hueMessage = hueError.description || ("Hue error " + hueError.type)
+                        var nextStatus = hueError.type === 1 ? "Auth Failed" : ""
+                        _handleRequestFailure(endpoint, hueMessage, errorCallback, nextStatus)
+                        return
+                    }
+
+                    if (callback) {
+                        callback(response)
+                    }
+                } else if (xhr.status === 403) {
+                    _handleRequestFailure(endpoint, "Authentication failed.", errorCallback, "Auth Failed")
+                } else if (xhr.status === 0) {
+                    _handleRequestFailure(endpoint, "Network error.", errorCallback, "Connection Failed")
+                } else {
+                    _handleRequestFailure(endpoint, "Request failed: " + xhr.status, errorCallback)
+                }
             }
         }
 
         xhr.onerror = function() {
             if (!finishOnce()) return
-                requestError(endpoint, "Network error.")
-                status = "Connection Failed"
+            _handleRequestFailure(endpoint, "Network error.", errorCallback, "Connection Failed")
         }
 
         xhr.ontimeout = function() {
             if (!finishOnce()) return
-                requestError(endpoint, "Request timed out.")
-                status = "Connection Failed"
+            _handleRequestFailure(endpoint, "Request timed out.", errorCallback, "Connection Failed")
         }
 
         xhr.open(method, url)
@@ -261,10 +322,9 @@ QtObject {
     function refreshData() {
         if (!bridgeIp || !username) return
 
-            status = "Refreshing..."
-            getLights()
-            getRooms()
-            getScenes()
+        getLights()
+        getRooms()
+        getScenes()
     }
 
     function getLights() {
@@ -281,25 +341,27 @@ QtObject {
                     if (response.hasOwnProperty(id)) {
                         seen[id] = true
                         var item = response[id]
+                        var state = item.state || {}
+                        var capabilities = item.capabilities && item.capabilities.control ? item.capabilities.control : {}
                         var name = item.name || "Unknown"
-                        var onState = item.state ? item.state.on : false
-                        var brightness = item.state && item.state.bri ? HueConv.briToPercent(item.state.bri) : 100
+                        var onState = !!state.on
+                        var brightness = state.bri !== undefined ? HueConv.briToPercent(state.bri) : 100
+                        var supportsColor = !!capabilities.colorgamut || !!capabilities.colorgamuttype || ((state.hue !== undefined && state.sat !== undefined) || (state.xy && state.xy.length === 2))
+                        var supportsTemperature = !!capabilities.ct || state.ct !== undefined
+                        var defaultCt = HueConv.kelvinToMired(4000)
 
-                        // New: Parse current color state
-                        var currentColor = "#FFFF00"  // Default to yellow if no color data (fallback for the bug)
-                        var colorMode = item.state ? item.state.colormode : "hs"
-                        var hue = item.state ? item.state.hue / 65535 : 0.1667  // Normalize to 0-1 for Qt.hsva (yellow hue ~0.1667)
-                        var sat = item.state ? item.state.sat / 254 : 1.0  // Normalize to 0-1
-                        var ct = item.state ? item.state.ct : 4000  // Default neutral white
-                        if (colorMode === "hs" && item.state.hue !== undefined && item.state.sat !== undefined) {
-                            currentColor = Qt.hsva(hue, sat, 1.0, 1.0)  // Full value for vibrant color
-                        } else if (colorMode === "ct") {
-                            // Approximate color temp to RGB (simplified; full conversion in HueConversions.js if needed)
-                            currentColor = HueConv.ctToRgb(ct)  // Assume you add this function to HueConversions.js
-                        } else if (colorMode === "xy") {
-                            // Convert xy to RGB if xy present (add to HueConversions.js if not)
-                            var xy = item.state ? item.state.xy : [0.5, 0.5]
-                            currentColor = HueConv.xyToRgb(xy[0], xy[1], item.state.bri / 254)
+                        var currentColor = "#FFFF00"
+                        var colorMode = state.colormode || (supportsTemperature ? "ct" : "hs")
+                        var hue = state.hue !== undefined ? state.hue / 65535 : 0.1667
+                        var sat = state.sat !== undefined ? state.sat / 254 : 1.0
+                        var ct = state.ct !== undefined ? state.ct : defaultCt
+                        if (colorMode === "hs" && state.hue !== undefined && state.sat !== undefined) {
+                            currentColor = Qt.hsva(hue, sat, 1.0, 1.0)
+                        } else if (colorMode === "ct" && supportsTemperature) {
+                            currentColor = HueConv.ctToRgb(ct)
+                        } else if (colorMode === "xy" && state.xy && state.xy.length === 2) {
+                            var xy = state.xy
+                            currentColor = HueConv.xyToRgb(xy[0], xy[1], brightness / 100)
                         }
 
                         updateModel(lightsModel, id, {
@@ -308,11 +370,16 @@ QtObject {
                             "on": onState,
                             "brightness": brightness,
                             "type": "light",
-                            "color": currentColor,  // New property for current color
-                            "colorMode": colorMode,  // New
-                            "hue": hue,  // New
-                            "sat": sat,  // New
-                            "ct": ct  // New
+                            "color": (function(){
+                                var cStr = String(currentColor).toUpperCase();
+                                return cStr.length === 9 ? "#" + cStr.substring(3) : cStr;
+                            })(),
+                            "colorMode": colorMode,
+                            "hue": hue,
+                            "sat": sat,
+                            "ct": ct,
+                            "supportsColor": supportsColor,
+                            "supportsTemperature": supportsTemperature
                         })
                     }
                 }
@@ -351,13 +418,12 @@ QtObject {
                         var brightness = item.action && item.action.bri ? HueConv.briToPercent(item.action.bri) : 0
 
                         var type = item.type || "Room"
-                        // No longer skip Entertainment; include all for filtering in pages
 
                         seen[id] = true
                         updateModel(roomsModel, id, {
                             "id": id,
                             "name": name,
-                            "lights": lightIds,
+                            "lightIds": lightIds.join(","),
                             "lightCount": lightIds.length,
                             "type": type,
                             "on": onState,
@@ -373,6 +439,8 @@ QtObject {
                         roomsModel.remove(i)
                     }
                 }
+
+                roomsRefreshed()
     }
 
     function getScenes() {
@@ -381,24 +449,65 @@ QtObject {
 
     function parseScenes(response) {
         if (scenesModel) {
-            scenesModel.clear()
+            var seen = Object.create(null)
+
             for (var id in response) {
-                var scene = response[id]
-                scenesModel.append({
-                    id: id,
-                    name: scene.name || "Unnamed Scene",
-                    lights: scene.lights || []
-                })
+                if (response.hasOwnProperty(id)) {
+                    var scene = response[id]
+                    var lightsArray = scene.lights || []
+                    seen[id] = true
+
+                    var sceneData = {
+                        sceneId: id,
+                        name: scene.name || "Unnamed Scene",
+                        lightIds: lightsArray.join(","),
+                        lightCount: lightsArray.length,
+                        groupId: scene.group || "0"
+                    }
+
+                    var existingIndex = -1
+                    for (var i = 0; i < scenesModel.count; i++) {
+                        if (scenesModel.get(i).sceneId === id) {
+                            existingIndex = i
+                            break
+                        }
+                    }
+
+                    if (existingIndex >= 0) {
+                        scenesModel.set(existingIndex, sceneData)
+                    } else {
+                        scenesModel.append(sceneData)
+                    }
+                }
             }
+
+            for (var j = scenesModel.count - 1; j >= 0; j--) {
+                var existingSceneId = scenesModel.get(j).sceneId
+                if (!seen[existingSceneId]) {
+                    scenesModel.remove(j)
+                }
+            }
+
+            scenesRefreshed()
         }
     }
 
-    function recallScene(groupId, sceneId) {
-        putGroup(groupId, { "scene": sceneId })
+    function recallScene(groupId, sceneId, callback, errorCallback) {
+        putGroup(groupId, { "scene": sceneId }, function(response) {
+            scheduleRefresh()
+            if (callback) {
+                callback(response)
+            }
+        }, function(message) {
+            scheduleRefresh()
+            if (errorCallback) {
+                errorCallback(message)
+            }
+        })
     }
 
-    function putGroup(id, params) {
-        request("PUT", "groups/" + id + "/action", params, null)
+    function putGroup(id, params, callback, errorCallback) {
+        request("PUT", "groups/" + id + "/action", params, callback, errorCallback)
     }
 
     function updateModel(model, id, newData) {
@@ -411,7 +520,7 @@ QtObject {
         model.append(newData)
     }
 
-    function putLight(id, params) {
+    function putLight(id, params, callback, errorCallback) {
         // Convert the v2-style payload to v1 fields.
         var v1Params = {}
         if (params.on !== undefined) {
@@ -421,10 +530,10 @@ QtObject {
             v1Params.bri = HueConv.percentToBri(params.dimming.brightness)
         }
 
-        request("PUT", "lights/" + id + "/state", v1Params, null)
+        request("PUT", "lights/" + id + "/state", v1Params, callback, errorCallback)
     }
 
-    function setLightColor(id, hue, sat) {
+    function setLightColor(id, hue, sat, callback, errorCallback) {
         // Hue v1 expects hue 0-65535 and sat 0-254.
         var hueValue = HueConv.hue01ToV1(hue)
         var satValue = HueConv.sat01ToV1(sat)
@@ -432,39 +541,75 @@ QtObject {
         request("PUT", "lights/" + id + "/state", {
             "hue": hueValue,
             "sat": satValue
-        }, null)
+        }, callback, errorCallback)
     }
 
-    function setLightTemperature(id, kelvin) {
+    function setLightTemperature(id, kelvin, callback, errorCallback) {
         // Hue expects mireds, clamped to the bridge's supported range.
         var mired = HueConv.kelvinToMired(kelvin)
 
         request("PUT", "lights/" + id + "/state", {
             "ct": mired
-        }, null)
+        }, callback, errorCallback)
     }
 
     function toggleAll(state) {
-        if (!lightsModel) return
+        if (!bridgeIp || !username) {
+            return
+        }
 
+        var previousLightStates = []
+        var previousRoomStates = []
+
+        if (lightsModel) {
             for (var i = 0; i < lightsModel.count; i++) {
-                var id = lightsModel.get(i).id
-                request("PUT", "lights/" + id + "/state", { "on": state }, null)
-                // Optimistic update keeps the UI responsive.
+                previousLightStates.push({
+                    "id": lightsModel.get(i).id,
+                    "on": lightsModel.get(i).on
+                })
                 lightsModel.setProperty(i, "on", state)
             }
+        }
 
-            if (roomsModel) {
-                for (var j = 0; j < roomsModel.count; j++) {
-                    roomsModel.setProperty(j, "on", state)
+        if (roomsModel) {
+            for (var j = 0; j < roomsModel.count; j++) {
+                previousRoomStates.push({
+                    "id": roomsModel.get(j).id,
+                    "on": roomsModel.get(j).on
+                })
+                roomsModel.setProperty(j, "on", state)
+            }
+        }
+
+        allLightsOn = state
+
+        // Hue exposes group 0 as the canonical "all lights" target.
+        putGroup("0", { "on": state }, function() {
+            scheduleRefresh()
+        }, function() {
+            if (lightsModel) {
+                for (var lightIndex = 0; lightIndex < previousLightStates.length; lightIndex++) {
+                    var lightState = previousLightStates[lightIndex]
+                    var restoredLightIndex = _findModelIndexById(lightsModel, lightState.id)
+                    if (restoredLightIndex >= 0) {
+                        lightsModel.setProperty(restoredLightIndex, "on", lightState.on)
+                    }
                 }
             }
 
-            allLightsOn = state
-    }
+            if (roomsModel) {
+                for (var roomIndex = 0; roomIndex < previousRoomStates.length; roomIndex++) {
+                    var roomState = previousRoomStates[roomIndex]
+                    var restoredRoomIndex = _findModelIndexById(roomsModel, roomState.id)
+                    if (restoredRoomIndex >= 0) {
+                        roomsModel.setProperty(restoredRoomIndex, "on", roomState.on)
+                    }
+                }
+            }
 
-    function updateAllLightsOn() {
-        _recomputeAllLightsOn()
+            _recomputeAllLightsOn()
+            scheduleRefresh()
+        })
     }
 
     function _recomputeAllLightsOn() {
@@ -481,6 +626,13 @@ QtObject {
             }
         }
         allLightsOn = allOn
+    }
+
+    property Timer refreshTimer: Timer {
+        id: refreshTimer
+        interval: 150
+        repeat: false
+        onTriggered: hueApi.refreshData()
     }
 
 }

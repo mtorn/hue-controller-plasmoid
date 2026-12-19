@@ -19,6 +19,59 @@ Item {
     property var hueApi
     property var roomsModel
 
+    function findRoomIndex(modelRef, roomId) {
+        if (!modelRef) {
+            return -1
+        }
+
+        for (var i = 0; i < modelRef.count; i++) {
+            if (modelRef.get(i).id === roomId) {
+                return i
+            }
+        }
+
+        return -1
+    }
+
+    function setRoomProperties(roomId, changes) {
+        var modelRefs = [roomsModelFilter, roomsModel]
+        for (var i = 0; i < modelRefs.length; i++) {
+            var modelRef = modelRefs[i]
+            var modelIndex = findRoomIndex(modelRef, roomId)
+            if (modelIndex < 0) {
+                continue
+            }
+
+            for (var key in changes) {
+                if (changes.hasOwnProperty(key)) {
+                    modelRef.setProperty(modelIndex, key, changes[key])
+                }
+            }
+        }
+    }
+
+    function snapshotRoom(roomId, keys) {
+        var modelIndex = findRoomIndex(roomsModelFilter, roomId)
+        var modelRef = roomsModelFilter
+
+        if (modelIndex < 0) {
+            modelIndex = findRoomIndex(roomsModel, roomId)
+            modelRef = roomsModel
+        }
+
+        if (modelIndex < 0 || !modelRef) {
+            return null
+        }
+
+        var item = modelRef.get(modelIndex)
+        var snapshot = {}
+        for (var i = 0; i < keys.length; i++) {
+            snapshot[keys[i]] = item[keys[i]]
+        }
+
+        return snapshot
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: Kirigami.Units.smallSpacing
@@ -61,47 +114,77 @@ Item {
                     brightness: model.brightness || 0
                     lightCount: model.lightCount || 0
                     hueApi: roomsPage.hueApi
-                    roomLights: model.lights || []
+                    roomLights: model.lightIds ? String(model.lightIds).split(",").filter(Boolean) : []
 
                     onToggled: (newState) => {
-                        hueApi.putGroup(roomId, { "on": newState })
-                        // Optimistic update to keep the UI snappy.
-                        roomsModel.setProperty(index, "on", newState)
+                        var previousState = roomsPage.snapshotRoom(roomId, ["on"])
+                        roomsPage.setRoomProperties(roomId, { "on": newState })
+                        hueApi.putGroup(roomId, { "on": newState }, null, function() {
+                            if (previousState) {
+                                roomsPage.setRoomProperties(roomId, previousState)
+                            }
+                        })
                     }
 
                     onUserBrightnessChange: (newValue) => {
                         // Bridge expects 0-254 brightness.
                         var briVal = HueConv.percentToBri(newValue)
-                        hueApi.putGroup(roomId, { "bri": briVal })
-                        // Optimistic update to keep the UI snappy.
-                        roomsModel.setProperty(index, "brightness", newValue)
+                        var previousBrightness = roomsPage.snapshotRoom(roomId, ["brightness"])
+                        roomsPage.setRoomProperties(roomId, { "brightness": newValue })
+                        hueApi.putGroup(roomId, { "bri": briVal }, null, function() {
+                            if (previousBrightness) {
+                                roomsPage.setRoomProperties(roomId, previousBrightness)
+                            }
+                        })
                     }
                 }
             }
         }
     }
 
-    // Filtered model for non-entertainment rooms
     ListModel {
         id: roomsModelFilter
         Component.onCompleted: updateModel()
     }
 
-    function updateModel() {
-        roomsModelFilter.clear()
+    function syncFilteredModel(targetModel, includeItem) {
+        var desired = []
         if (roomsModel) {
             for (var i = 0; i < roomsModel.count; i++) {
                 var item = roomsModel.get(i)
-                if (item.type !== "Entertainment") {
-                    roomsModelFilter.append(item)
+                if (includeItem(item)) {
+                    desired.push(item)
                 }
             }
         }
+
+        for (var desiredIndex = 0; desiredIndex < desired.length; desiredIndex++) {
+            var desiredItem = desired[desiredIndex]
+            var currentIndex = findRoomIndex(targetModel, desiredItem.id)
+            if (currentIndex < 0) {
+                targetModel.insert(desiredIndex, desiredItem)
+            } else {
+                if (currentIndex !== desiredIndex) {
+                    targetModel.move(currentIndex, desiredIndex, 1)
+                }
+                targetModel.set(desiredIndex, desiredItem)
+            }
+        }
+
+        while (targetModel.count > desired.length) {
+            targetModel.remove(targetModel.count - 1)
+        }
+    }
+
+    function updateModel() {
+        syncFilteredModel(roomsModelFilter, function(item) {
+            return item.type !== "Entertainment"
+        })
     }
 
     Connections {
         target: hueApi
-        function onDataRefreshed() {
+        function onRoomsRefreshed() {
             updateModel()
         }
     }

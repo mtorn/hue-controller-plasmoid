@@ -6,7 +6,6 @@
  */
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
@@ -22,9 +21,21 @@ Item {
     property var roomLights: []
     signal toggled(bool on)
     signal userBrightnessChange(int value)
-    signal roomClicked()
 
     implicitHeight: contentLayout.implicitHeight + Kirigami.Units.smallSpacing * 2
+
+    function normalizeLightIds(value) {
+        if (!value) {
+            return []
+        }
+
+        if (Array.isArray(value)) {
+            return value
+        }
+
+        return String(value).split(",").filter(Boolean)
+    }
+
     Rectangle {
         anchors.fill: parent
         radius: Kirigami.Units.smallSpacing
@@ -47,11 +58,6 @@ Item {
                 source: "go-home"
                 Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                 Layout.preferredHeight: Kirigami.Units.iconSizes.medium
-
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: roomControl.roomClicked()
-                }
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -96,30 +102,35 @@ Item {
             textRole: "name"
             onActivated: (index) => {
                 var selectedScene = sceneList[index]
-                if (selectedScene) {
-                    hueApi.recallScene(roomControl.roomId, selectedScene.id)
+                if (selectedScene && hueApi) {
+                    hueApi.recallScene(selectedScene.groupId, selectedScene.sceneId)
                 }
             }
         }
     }
 
-    // Helper to filter compatible scenes (subset matching: all scene lights exist in room/area).
     property var sceneList: {
         if (!hueApi || !hueApi.scenesModel || !roomLights) return []
-            var compatible = []
-            for (var i = 0; i < hueApi.scenesModel.count; i++) {
-                var scene = hueApi.scenesModel.get(i)
-                var allMatch = true
-                for (var j = 0; j < scene.lights.length; j++) {
-                    if (!roomLights.includes(scene.lights[j])) {
-                        allMatch = false
-                        break
-                    }
-                }
-                if (allMatch) {
-                    compatible.push(scene)
+        var compatible = []
+        for (var i = 0; i < hueApi.scenesModel.count; i++) {
+            var scene = hueApi.scenesModel.get(i)
+            if (scene.groupId !== roomControl.roomId) {
+                continue
+            }
+
+            var sceneLightIds = normalizeLightIds(scene.lightIds)
+            var allMatch = true
+            for (var j = 0; j < sceneLightIds.length; j++) {
+                if (!roomLights.includes(sceneLightIds[j])) {
+                    allMatch = false
+                    break
                 }
             }
-            return compatible
+            if (allMatch) {
+                compatible.push(scene)
+            }
+        }
+
+        return compatible
     }
 }

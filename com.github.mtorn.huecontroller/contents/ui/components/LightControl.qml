@@ -6,7 +6,6 @@
  */
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
@@ -14,18 +13,14 @@ import Qt5Compat.GraphicalEffects  // For ColorOverlay on Qt6/Plasma 6
 
 Item {
     id: lightControl
-    property string lightId: ""
     property string lightName: "Light"
     property bool isOn: false
     property int brightness: 0
-    property color currentColor: "#FFFF00"  // Fallback
-    property string colorMode: "hs"  // From model
-    property real hue: 0.1667
-    property real sat: 1.0
+    property color currentColor: "#FFFF00"
     property int ct: 4000
-    property bool supportsColor: true  // Assume true; adjust based on model if available
-    property bool supportsTemperature: true
-    property var hueApi: null
+    property bool supportsColor: false
+    property bool supportsTemperature: false
+    property bool showColorPicker: false
 
     signal toggled(bool on)
     signal userBrightnessChange(int value)
@@ -60,7 +55,7 @@ Item {
                 Kirigami.Icon {
                     id: lightIcon
                     anchors.fill: parent
-                    source: "lightbulb"
+                    source: Qt.resolvedUrl("lightbulb-symbolic.svg")
                 }
 
                 ColorOverlay {
@@ -91,24 +86,36 @@ Item {
             }
         }
 
-        BrightnessSlider {
+        RowLayout {
             Layout.fillWidth: true
             visible: lightControl.isOn
-            value: lightControl.brightness
-            onEditingFinished: (val) => {
-                if (val !== lightControl.brightness) {
-                    lightControl.userBrightnessChange(val)
+
+            BrightnessSlider {
+                Layout.fillWidth: true
+                value: lightControl.brightness
+                onEditingFinished: (val) => {
+                    if (val !== lightControl.brightness) {
+                        lightControl.userBrightnessChange(val)
+                    }
                 }
+            }
+
+            PlasmaComponents.ToolButton {
+                icon.name: "color-picker"
+                visible: lightControl.supportsColor || lightControl.supportsTemperature
+                checkable: true
+                checked: lightControl.showColorPicker
+                onClicked: lightControl.showColorPicker = !lightControl.showColorPicker
             }
         }
 
         ColorPicker {
             Layout.fillWidth: true
-            visible: lightControl.isOn && (supportsColor || supportsTemperature)
+            visible: lightControl.isOn && lightControl.showColorPicker && (supportsColor || supportsTemperature)
             supportsColor: lightControl.supportsColor
             supportsTemperature: lightControl.supportsTemperature
-            selectedColor: lightControl.currentColor  // Initialize with fetched color
-            colorTemperature: lightControl.ct  // Initialize with fetched ct
+            selectedColor: lightControl.currentColor
+            colorTemperature: lightControl.ct
 
             onColorSelected: (newColor) => {
                 lightControl.colorChanged(newColor)

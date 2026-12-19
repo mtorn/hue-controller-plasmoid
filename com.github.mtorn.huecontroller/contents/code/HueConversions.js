@@ -18,7 +18,6 @@ function kelvinToMired(kelvin) {
     return Math.round(1000000 / kelvin);
 }
 
-// New: Approximate color temperature to RGB (simplified Kelvin to RGB conversion)
 function ctToRgb(ct) {
     var temp = 1000000 / ct;  // Mired to Kelvin
     temp = temp / 100;
@@ -45,7 +44,6 @@ function ctToRgb(ct) {
     return Qt.rgba(red / 255, green / 255, blue / 255, 1.0);
 }
 
-// New: Convert CIE xy to RGB (assuming sRGB, simplified with gamma correction)
 function xyToRgb(x, y, bri) {
     var z = 1.0 - x - y;
     var Y = bri;  // Luminance
@@ -68,7 +66,6 @@ function xyToRgb(x, y, bri) {
     return Qt.rgba(r, g, b, 1.0);
 }
 
-// Helper clamp function
 function clamp(value, min, max) {
     return Math.min(Math.max(value, min), max);
 }

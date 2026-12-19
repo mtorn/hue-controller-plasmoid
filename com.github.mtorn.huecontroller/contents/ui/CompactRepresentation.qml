@@ -7,8 +7,6 @@
 import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import org.kde.plasma.plasmoid
-import org.kde.plasma.components as PlasmaComponents
 import "components/StatusColors.js" as StatusColors
 
 Item {
@@ -16,7 +14,6 @@ Item {
 
     property var plasmoidItem
     property var hueApi
-    property bool connected: hueApi ? (hueApi.status === "Ready" || hueApi.status === "Paired") : false
 
     implicitWidth: Kirigami.Units.iconSizes.medium
     implicitHeight: Kirigami.Units.iconSizes.medium
